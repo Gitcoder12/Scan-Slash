@@ -1,52 +1,132 @@
-ScanSlashScan your paper. Slash the matches. Submit clean.A local 5-layer plagiarism and paraphrase detection tool. Free, offline, and unlimited—no per-word credits or cloud uploads.Why ScanSlash?ProblemScanSlashInstitutional Turnitin checks are capped (2–3 per paper)Unlimited local runsExpensive subscriptions for basic checksFree — runs locally on CPUCannot check against your own past workCustom corpus — compare against any local .txt filesExact matchers miss reworded sentencesSemantic layer (all-MiniLM-L6-v2) catches paraphrasesRequires uploading drafts to third-party servers100% offline after initial model downloadHow It WorksSubmission Text
-       │
-       ▼
-  1. N-gram (5-word Jaccard)   ──► Exact & near-exact matches
-       │
-       ▼
-  2. MinHash + LSH             ──► Fast candidate retrieval
-       │
-       ▼
-  3. TF-IDF (1–2 grams)        ──► Shared vocabulary & phrasing
-       │
-       ▼
-  4. Semantic (MiniLM)         ──► Reworded sentences & paraphrases
-       │
-       ▼
-  5. Stylistic (TTR + POS)     ──► Writing voice & sentence cadence
-       │
-       ▼
-  FUSION SCORE (0–100%)
-$$\text{Score} = (0.30 \cdot S_{\text{sem}} + 0.25 \cdot S_{\text{ngram}} + 0.20 \cdot S_{\text{tfidf}} + 0.15 \cdot S_{\text{minhash}} + 0.10 \cdot S_{\text{style}}) \times 100$$Quick StartRequirements: Python 3.10+ and ~500 MB free disk space for the MiniLM model.git clone https://github.com/gitcoder12/scanslash.git
-cd scanslash
-pip install -r requirements.txt
-Usage# Scan against all reference files in corpus/
-python check.py submissions/my_paper.txt --corpus corpus/
+# ScanSlash
 
-# Scan specific files with a custom sentence threshold
-python check.py submissions/my_paper.txt --corpus corpus/ref1.txt corpus/ref2.txt --threshold 0.65
-Sample OutputChecking: submissions/my_paper.txt
-Corpus:   3 source(s)
+**A free, local-first academic similarity review tool.**
 
-Source          N-gram  MinHash  TF-IDF    Sem  Style   FINAL  Verdict
-──────────────────────────────────────────────────────────────────────────────────
-textbook_ch1     0.452    0.512   0.783   0.841  0.623   68.4%  MEDIUM — possible paraphrase
-past_paper_24    0.000    0.081   0.042   0.213  0.412   12.3%  CLEAN
-my_old_assign    0.000    0.054   0.031   0.187  0.398   10.8%  CLEAN
+ScanSlash reviews a paper against a reference corpus that you provide. It extracts text from common paper formats, highlights exact phrase overlaps, reports source locations, checks for common citation markers, flags invisible/control Unicode characters, and exports an HTML or JSON report.
 
-Flagged sentences (vs textbook_ch1, threshold=0.72):
-  S3 [0.78]: "Machine learning is a subset of artificial intelligence..."
-  S7 [0.74]: "Convolutional neural networks are particularly effective..."
-Project Structurescanslash/
-├── detector.py          # 5-layer detection engine & fusion scorer
-├── check.py             # CLI runner
-├── demo.ipynb           # Interactive notebook demo
-├── requirements.txt     # Dependencies
-├── corpus/              # Reference .txt sources
-└── submissions/         # Draft papers to scan
-Score GuideScoreVerdictAction$\ge 70\%$HIGHRewrite flagged sections and check citations$40\%\text{–}69\%$MEDIUMRestructure paraphrased passages$20\%\text{–}39\%$LOWVerify quotes and attributions$< 20\%$CLEANReady to submitLimitations & RoadmapCurrent scope: English .txt files compared against your local corpus/ folder (pre-submission QA tool, not a replacement for Turnitin).Planned: Direct .pdf/.tex extraction, batch scanning, Gradio/Streamlit UI, and AST code comparison.License & CitationMIT License. Built by Dharavath Satvik.@software{scanslash2026,
-  title  = {ScanSlash: A 5-Layer Hybrid Plagiarism Detection System},
-  author = {Dharavath, Satvik},
-  year   = {2026},
-  url    = {https://github.com/gitcoder12/scanslash}
-}
+> **Important:** ScanSlash is not Turnitin, does not access Turnitin's private student-paper or licensed-publication databases, and does not decide whether plagiarism occurred. Its percentage is local-corpus exact-phrase coverage only. It is not a global similarity score, a plagiarism score, or an AI-authorship score.
+
+## What it can review
+
+| Format | Support | Notes |
+|---|---|---|
+| PDF | Yes | Selectable text; image-only/scanned PDFs need OCR, not included yet |
+| DOCX | Yes | Paragraphs and table text |
+| TXT / Markdown | Yes | UTF-8 |
+| LaTeX (`.tex`) | Yes | Source text is compared as written |
+
+## Features
+
+- **Local source comparison:** compare a submission against files and folders you choose.
+- **Exact phrase matching:** find contiguous phrase overlaps with configurable minimum length.
+- **Source traceability:** show matching excerpts and word positions in the paper and source.
+- **Transparent local coverage:** unique matched words divided by document word count.
+- **Citation presence review:** find common author-year and numbered citation markers, plus a References/Bibliography heading.
+- **Document integrity checks:** flag invisible and control-format Unicode characters for manual review.
+- **Reports:** export self-contained HTML and machine-readable JSON.
+- **Privacy-first workflow:** documents are processed locally; ScanSlash does not upload papers to a ScanSlash server.
+
+## Quick start — Windows PowerShell
+
+```powershell
+git clone https://github.com/Gitcoder12/Scan-Slash.git
+cd Scan-Slash
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+You can also install dependencies with `python -m pip install -r requirements.txt`.
+
+## Prepare your folders
+
+```text
+Scan-Slash/
+├── corpus/          # reference sources you are allowed to use
+├── submissions/     # your own draft papers
+└── reports/         # generated reports (keep private)
+```
+
+Do not commit private papers or confidential reference documents. The `.gitignore` excludes local corpus/submission text files and generated reports by default.
+
+## Run a review
+
+Compare one paper against every supported file inside `corpus/` (including subfolders):
+
+```powershell
+python check.py submissions/APOISR.txt --corpus corpus/ --json-out reports/APOISR.json --html-out reports/APOISR.html
+```
+
+PDF and Word examples:
+
+```powershell
+python check.py submissions/research_paper.pdf --corpus corpus/ --html-out reports/review.html
+python check.py submissions/research_paper.docx --corpus corpus/ --json-out reports/review.json
+```
+
+Compare against specific files or multiple folders:
+
+```powershell
+python check.py submissions/APOISR.txt --corpus corpus/book.txt corpus/paper_a.pdf corpus/papers/
+```
+
+Increase the minimum exact phrase length (default: 8 words):
+
+```powershell
+python check.py submissions/APOISR.txt --corpus corpus/ --min-phrase-words 10
+```
+
+After installation, the console command is also available:
+
+```powershell
+scanslash submissions/APOISR.txt --corpus corpus/ --html-out reports/review.html
+```
+
+## Understand the report
+
+- **Local exact-phrase coverage:** percentage of submission words that belong to exact contiguous phrase matches found in the supplied corpus.
+- **Matched words:** unique submission word positions covered by exact matches. A submission word is not double-counted in the overall percentage if several sources match it.
+- **Source coverage:** matched submission words for one source divided by the submission word count.
+- **Match locations:** one-based word positions in the submission and reference source.
+- **Citation review:** presence-only checks. It does not validate the correctness or completeness of references.
+- **Integrity flags:** unusual invisible/control Unicode characters. These can be legitimate; inspect them in context.
+
+There is deliberately no automatic CLEAN / PLAGIARIZED verdict and no arbitrary acceptable-percentage threshold. Similarity needs context and human judgement.
+
+## What does Turnitin use?
+
+Turnitin's public documentation says its Similarity Report compares text with selected collections that can include current and archived web pages, previously submitted student papers, and academic/publisher publications. It highlights matches, shows sources and calculates the proportion of the submission that matches its database. It also supports filters such as excluding quotes and bibliography material.
+
+Turnitin explicitly distinguishes a similarity score from a plagiarism verdict. Its AI Writing Report is separate from the Similarity Report; Turnitin warns that AI detection can be inaccurate and should not be used alone to make misconduct decisions.
+
+ScanSlash cannot access Turnitin's private repository or reproduce its proprietary algorithms. See [docs/turnitin-and-methodology.md](docs/turnitin-and-methodology.md) for the documented comparison and boundaries.
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -v
+python -m compileall -q scanslash check.py
+```
+
+GitHub Actions runs these checks on Python 3.10–3.13.
+
+## Roadmap
+
+- Quote and bibliography exclusion with position-preserving reporting.
+- Sentence-level near-match review with explainable lexical evidence.
+- Better reference parsing and DOI/URL presence checks.
+- Scanned-PDF OCR as an explicit opt-in feature.
+- Optional offline semantic review, separated from the exact-match percentage and validated on a labelled academic-text dataset.
+- A local web interface for uploading and reviewing reports.
+- Batch review and larger-corpus indexing.
+
+## Privacy and responsible use
+
+Run ScanSlash only on documents you are permitted to process. Keep source papers and reports private. This tool is intended for formative review and writing improvement, not for evading institutional checks, disguising copied text, or making unsupported accusations against students.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
