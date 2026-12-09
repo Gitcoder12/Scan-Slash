@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ScanSlash local data (don't push personal papers)
+corpus/*.txt
+submissions/*.txt
+!corpus/.gitkeep
+!submissions/.gitkeep   
