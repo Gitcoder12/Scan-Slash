@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+import scanslash.engine as engine
 from scanslash.engine import citation_review, integrity_review, review_document
 
 
@@ -81,3 +83,42 @@ class SimilarityEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_repetitive_reference_is_stopped_at_alignment_budget(self):
+        repeated = "echo " * 700
+        with self.assertRaisesRegex(ValueError, "alignment budget"):
+            review_document(
+                "paper.txt",
+                repeated,
+                {"repetitive.txt": repeated},
+                minimum_phrase_words=3,
+            )
+
+    def test_rejects_documents_over_token_budget(self):
+        with patch.object(engine, "MAX_TOKENS_PER_DOCUMENT", 10):
+            with self.assertRaisesRegex(ValueError, "Submission exceeds"):
+                review_document(
+                    "paper.txt",
+                    "one two three four five six seven eight nine ten eleven",
+                    {"source.txt": "short reference source text"},
+                )
+
+    def test_rejects_too_many_reference_sources(self):
+        with patch.object(engine, "MAX_REFERENCE_SOURCES", 1):
+            with self.assertRaisesRegex(ValueError, "source limit"):
+                review_document(
+                    "paper.txt",
+                    self.paper,
+                    {"one.txt": self.source, "two.txt": self.source},
+                )
+
+    def test_minimum_phrase_length_must_be_an_integer(self):
+        for value in (3.5, True, "8"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "integer"):
+                    review_document("paper.txt", self.paper, {}, value)
+
+    def test_reference_source_text_must_be_a_string(self):
+        with self.assertRaisesRegex(ValueError, "must contain text"):
+            review_document("paper.txt", self.paper, {"source.txt": None})
