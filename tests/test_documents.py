@@ -54,7 +54,7 @@ class DocumentLoaderTests(unittest.TestCase):
             path = Path(tmp) / "paper.txt"
             path.write_text("x" * 32, encoding="utf-8")
             with patch.object(documents, "MAX_EXTRACTED_CHARS", 16):
-                with self.assertRaisesRegex(DocumentReadError, "character limit"):
+                with self.assertRaisesRegex(DocumentReadError, "processing limit"):
                     extract_text(path)
 
     def test_rejects_docx_archive_expansion_before_parsing(self):
