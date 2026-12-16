@@ -13,6 +13,21 @@ MAX_CORPUS_FILES = 500
 MAX_CORPUS_TOTAL_BYTES = 100 * 1024 * 1024
 
 
+def unique_source_label(source_path: Path, existing: dict[str, str]) -> str:
+    """Return a stable source label without silently replacing duplicate names."""
+    label = source_path.name
+    if label not in existing:
+        return label
+
+    base_label = f"{source_path.parent.name}/{source_path.name}"
+    label = base_label
+    suffix = 2
+    while label in existing:
+        label = f"{base_label} ({suffix})"
+        suffix += 1
+    return label
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="scanslash",
@@ -56,14 +71,7 @@ def main(argv: list[str] | None = None) -> int:
 
         sources = {}
         for source_path in source_paths:
-            label = source_path.name
-            if label in sources:
-                label = f"{source_path.parent.name}/{source_path.name}"
-                base_label = label
-                suffix = 2
-                while label in sources:
-                    label = f"{base_label} ({suffix})"
-                    suffix += 1
+            label = unique_source_label(source_path, sources)
             sources[label] = extract_text(source_path)
 
         report = review_document(
