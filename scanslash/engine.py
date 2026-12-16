@@ -11,6 +11,10 @@ import re
 import unicodedata
 
 _WORD_RE = re.compile(r"[\w]+(?:['’][\w]+)?", re.UNICODE)
+MAX_TOKENS_PER_DOCUMENT = 100_000
+MAX_REFERENCE_SOURCES = 500
+MAX_ALIGNMENT_PAIRS = 200_000
+
 
 
 def tokenize(text: str) -> list[str]:
@@ -85,15 +89,35 @@ def _exact_matches(
     if len(sub_tokens) < k or len(src_tokens) < k:
         return [], set()
 
+    if len(sub_tokens) > MAX_TOKENS_PER_DOCUMENT:
+        raise ValueError(
+            f"Submission exceeds the {MAX_TOKENS_PER_DOCUMENT:,}-word processing limit."
+        )
+    if len(src_tokens) > MAX_TOKENS_PER_DOCUMENT:
+        raise ValueError(
+            f"Reference source '{source_id}' exceeds the "
+            f"{MAX_TOKENS_PER_DOCUMENT:,}-word processing limit."
+        )
+
     source_positions: dict[tuple[str, ...], list[int]] = defaultdict(list)
     for j in range(len(src_tokens) - k + 1):
         source_positions[tuple(src_tokens[j:j + k])].append(j)
 
-    # Each diagonal represents a contiguous alignment between the two documents.
+    # Repetitive text can create quadratic alignment candidates; stop before
+    # building an unbounded map.
     diagonals: dict[int, set[int]] = defaultdict(set)
+    alignment_pairs = 0
     for i in range(len(sub_tokens) - k + 1):
         phrase = tuple(sub_tokens[i:i + k])
-        for j in source_positions.get(phrase, ()):
+        matching_positions = source_positions.get(phrase, ())
+        alignment_pairs += len(matching_positions)
+        if alignment_pairs > MAX_ALIGNMENT_PAIRS:
+            raise ValueError(
+                f"Reference source '{source_id}' exceeds the exact-match "
+                f"alignment budget ({MAX_ALIGNMENT_PAIRS:,} candidate pairs). "
+                "Use a smaller or less repetitive reference source."
+            )
+        for j in matching_positions:
             diagonals[j - i].add(i)
 
     candidates: list[tuple[int, int, int]] = []
@@ -191,10 +215,25 @@ def review_document(
     sources: dict[str, str],
     minimum_phrase_words: int = 8,
 ) -> ReviewReport:
-    if minimum_phrase_words < 3:
-        raise ValueError("minimum_phrase_words must be at least 3.")
-    if not submission.strip():
+    if (
+        isinstance(minimum_phrase_words, bool)
+        or not isinstance(minimum_phrase_words, int)
+        or minimum_phrase_words < 3
+    ):
+        raise ValueError("minimum_phrase_words must be an integer of at least 3.")
+    if not isinstance(submission, str) or not submission.strip():
         raise ValueError("Submission contains no readable text.")
+    if not isinstance(sources, dict):
+        raise ValueError("sources must be a mapping of source names to text.")
+    if len(sources) > MAX_REFERENCE_SOURCES:
+        raise ValueError(
+            f"Reference corpus exceeds the {MAX_REFERENCE_SOURCES}-source limit."
+        )
+    for source_id, source_text in sources.items():
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise ValueError("Every source must have a non-empty string identifier.")
+        if not isinstance(source_text, str):
+            raise ValueError(f"Reference source '{source_id}' must contain text.")
 
     sub_tokens = tokenize(submission)
     word_count = len(sub_tokens)
