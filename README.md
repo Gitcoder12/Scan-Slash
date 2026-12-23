@@ -123,6 +123,19 @@ GitHub Actions runs these checks on Python 3.10–3.13.
 - A local web interface for uploading and reviewing reports.
 - Batch review and larger-corpus indexing.
 
+## Processing limits
+
+The current local processing safeguards are:
+
+- Individual input file: 20 MiB maximum.
+- Extracted document text: 1.5 million characters maximum.
+- PDF: 500 pages maximum; selectable text only.
+- DOCX: 50 MiB expanded archive and 2,000 archive members maximum.
+- Reference corpus: 500 supported files and 100 MiB total maximum.
+- Similarity matching: 100,000 tokens per document, 500 reference sources, and 200,000 exact-match alignment candidates per source.
+
+Symlinked files and directories are excluded from recursive corpus discovery. Oversized or unusually repetitive inputs stop with an explicit error rather than silently returning an incomplete similarity report. Limits are configurable in the source for controlled local deployments.
+
 ## Privacy and responsible use
 
 Run ScanSlash only on documents you are permitted to process. Keep source papers and reports private. This tool is intended for formative review and writing improvement, not for evading institutional checks, disguising copied text, or making unsupported accusations against students.

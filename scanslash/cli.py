@@ -9,6 +9,24 @@ import sys
 from .documents import DocumentReadError, discover_documents, extract_text
 from .engine import review_document, render_html
 
+MAX_CORPUS_FILES = 500
+MAX_CORPUS_TOTAL_BYTES = 100 * 1024 * 1024
+
+
+def unique_source_label(source_path: Path, existing: dict[str, str]) -> str:
+    """Return a stable source label without silently replacing duplicate names."""
+    label = source_path.name
+    if label not in existing:
+        return label
+
+    base_label = f"{source_path.parent.name}/{source_path.name}"
+    label = base_label
+    suffix = 2
+    while label in existing:
+        label = f"{base_label} ({suffix})"
+        suffix += 1
+    return label
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -39,12 +57,21 @@ def main(argv: list[str] | None = None) -> int:
         source_paths = discover_documents(args.corpus, exclude=paper_path)
         if not source_paths:
             parser.error("No readable reference files found in the supplied --corpus paths.")
+        if len(source_paths) > MAX_CORPUS_FILES:
+            raise DocumentReadError(
+                f"Reference corpus contains {len(source_paths)} files; "
+                f"the limit is {MAX_CORPUS_FILES}."
+            )
+
+        total_corpus_bytes = sum(path.stat().st_size for path in source_paths)
+        if total_corpus_bytes > MAX_CORPUS_TOTAL_BYTES:
+            raise DocumentReadError(
+                "Reference corpus exceeds the 100 MB total processing limit."
+            )
 
         sources = {}
         for source_path in source_paths:
-            label = source_path.name
-            if label in sources:
-                label = f"{source_path.parent.name}/{source_path.name}"
+            label = unique_source_label(source_path, sources)
             sources[label] = extract_text(source_path)
 
         report = review_document(

@@ -1,8 +1,12 @@
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from scanslash.documents import DocumentReadError, discover_documents, extract_text
+import scanslash.documents as documents
 
 
 class DocumentLoaderTests(unittest.TestCase):
@@ -35,6 +39,63 @@ class DocumentLoaderTests(unittest.TestCase):
             self.assertIn("Research text in a paragraph.", extracted)
             self.assertIn("Table left", extracted)
             self.assertIn("Table right", extracted)
+
+
+    def test_rejects_oversized_input_before_reading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "paper.txt"
+            path.write_text("x" * 32, encoding="utf-8")
+            with patch.object(documents, "MAX_INPUT_BYTES", 16):
+                with self.assertRaisesRegex(DocumentReadError, "file-size limit"):
+                    extract_text(path)
+
+    def test_rejects_extracted_text_over_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "paper.txt"
+            path.write_text("x" * 32, encoding="utf-8")
+            with patch.object(documents, "MAX_EXTRACTED_CHARS", 16):
+                with self.assertRaisesRegex(DocumentReadError, "processing limit"):
+                    extract_text(path)
+
+    def test_rejects_docx_archive_expansion_before_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bomb.docx"
+            buffer = io.BytesIO()
+            with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+                archive.writestr("[Content_Types].xml", "<Types/>")
+                archive.writestr("word/document.xml", "x" * 2048)
+            path.write_bytes(buffer.getvalue())
+
+            with patch.object(documents, "MAX_DOCX_UNCOMPRESSED_BYTES", 1024):
+                with self.assertRaisesRegex(DocumentReadError, "expands beyond"):
+                    extract_text(path)
+
+    def test_rejects_symlinked_input_document(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outside = root.parent / f"{root.name}-outside.txt"
+            outside.write_text("private material", encoding="utf-8")
+            link = root / "source.txt"
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+
+            with self.assertRaisesRegex(DocumentReadError, "symlinked"):
+                extract_text(link)
+
+    def test_recursive_discovery_does_not_follow_symlinked_files_or_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "normal.txt").write_text("normal", encoding="utf-8")
+            outside = root.parent / f"{root.name}-outside"
+            outside.mkdir()
+            (outside / "secret.txt").write_text("secret", encoding="utf-8")
+            (root / "linked-file.txt").symlink_to(outside / "secret.txt")
+            (root / "linked-dir").symlink_to(outside, target_is_directory=True)
+
+            found = discover_documents([root])
+            self.assertEqual([path.name for path in found], ["normal.txt"])
 
     def test_discovers_supported_files_recursively(self):
         with tempfile.TemporaryDirectory() as tmp:
