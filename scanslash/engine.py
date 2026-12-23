@@ -86,9 +86,6 @@ def _exact_matches(
     sub_tokens = tokenize(submission)
     src_tokens = tokenize(source)
     k = max(3, minimum_phrase_words)
-    if len(sub_tokens) < k or len(src_tokens) < k:
-        return [], set()
-
     if len(sub_tokens) > MAX_TOKENS_PER_DOCUMENT:
         raise ValueError(
             f"Submission exceeds the {MAX_TOKENS_PER_DOCUMENT:,}-word processing limit."
@@ -98,6 +95,8 @@ def _exact_matches(
             f"Reference source '{source_id}' exceeds the "
             f"{MAX_TOKENS_PER_DOCUMENT:,}-word processing limit."
         )
+    if len(sub_tokens) < k or len(src_tokens) < k:
+        return [], set()
 
     source_positions: dict[tuple[str, ...], list[int]] = defaultdict(list)
     for j in range(len(src_tokens) - k + 1):
