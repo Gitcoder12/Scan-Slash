@@ -58,13 +58,13 @@ class SimilarityEngineTests(unittest.TestCase):
 
     def test_citation_presence_review(self):
         result = citation_review(
-            "Prior work supports this claim (Sharma et al., 2024).\n\nReferences\nSharma..."
+            "Prior work supports this claim (Sharma et al., 2024).\\n\\nReferences\\nSharma..."
         )
         self.assertEqual(result["author_year_markers"], 1)
         self.assertTrue(result["references_heading_found"])
 
     def test_invisible_character_detection(self):
-        flags = integrity_review("normal text\u200b with zero width character")
+        flags = integrity_review("normal text\\u200b with zero width character")
         self.assertEqual(len(flags), 1)
         self.assertEqual(flags[0]["codepoint"], "U+200B")
 
@@ -79,11 +79,6 @@ class SimilarityEngineTests(unittest.TestCase):
         html = render_html(report)
         self.assertIn("&lt;draft&gt;", html)
         self.assertNotIn("<draft>", html)
-
-
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_repetitive_reference_is_stopped_at_alignment_budget(self):
         repeated = "echo " * 700
@@ -122,3 +117,7 @@ if __name__ == "__main__":
     def test_reference_source_text_must_be_a_string(self):
         with self.assertRaisesRegex(ValueError, "must contain text"):
             review_document("paper.txt", self.paper, {"source.txt": None})
+
+
+if __name__ == "__main__":
+    unittest.main()
