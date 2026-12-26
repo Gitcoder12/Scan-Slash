@@ -39,6 +39,11 @@ def extract_text(path: str | Path) -> str:
 
     if file_path.is_symlink():
         raise DocumentReadError(f"Refusing to read symlinked document: {file_path}")
+    if file_path.is_dir():
+        raise DocumentReadError(
+            f"Input path is a directory, not a file: {file_path}. "
+            "Pass a single paper file to review."
+        )
     if not file_path.is_file():
         raise DocumentReadError(f"Input file does not exist: {file_path}")
     if suffix not in SUPPORTED_EXTENSIONS:
@@ -56,7 +61,13 @@ def extract_text(path: str | Path) -> str:
             )
 
         if suffix in {".txt", ".md", ".markdown", ".tex"}:
-            text = file_path.read_text(encoding="utf-8-sig")
+            try:
+                text = file_path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise DocumentReadError(
+                    f"Could not decode '{file_path.name}' as UTF-8 text. "
+                    "Save the file using UTF-8 encoding and try again."
+                ) from exc
             return _check_extracted_size(text, file_path)
 
         if suffix == ".pdf":
@@ -69,15 +80,19 @@ def extract_text(path: str | Path) -> str:
                 ) from exc
 
             reader = PdfReader(str(file_path))
+            if reader.is_encrypted:
+                raise DocumentReadError(
+                    f"PDF '{file_path.name}' is encrypted/password-protected and cannot be read."
+                )
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise DocumentReadError(
                     f"PDF '{file_path.name}' has {len(reader.pages)} pages; "
                     f"the limit is {MAX_PDF_PAGES}."
                 )
 
-            chunks: list[str] = []
+            pdf_chunks: list[str] = []
             extracted_chars = 0
-            for page_number, page in enumerate(reader.pages, start=1):
+            for page in reader.pages:
                 page_text = page.extract_text() or ""
                 extracted_chars += len(page_text)
                 if extracted_chars > MAX_EXTRACTED_CHARS:
@@ -86,8 +101,14 @@ def extract_text(path: str | Path) -> str:
                         "processing limit."
                     )
                 if page_text:
-                    chunks.append(page_text)
-            return _check_extracted_size("\n\n".join(chunks), file_path)
+                    pdf_chunks.append(page_text)
+            pdf_text = "\n\n".join(pdf_chunks)
+            if not pdf_text.strip():
+                raise DocumentReadError(
+                    f"No selectable text found in PDF '{file_path.name}'. "
+                    "Image-only or scanned PDFs require OCR before running ScanSlash."
+                )
+            return _check_extracted_size(pdf_text, file_path)
 
         # Validate the compressed archive before python-docx expands XML parts.
         try:
@@ -105,7 +126,8 @@ def extract_text(path: str | Path) -> str:
                     )
                 if any(
                     member.flag_bits & 0x1
-                    or ".." in PurePosixPath(member.filename).parts
+                    or PurePosixPath(member.filename.replace("\\", "/")).is_absolute()
+                    or ".." in PurePosixPath(member.filename.replace("\\", "/")).parts
                     for member in members
                 ):
                     raise DocumentReadError(
@@ -130,7 +152,7 @@ def extract_text(path: str | Path) -> str:
             ) from exc
 
         document = Document(str(file_path))
-        chunks: list[str] = []
+        docx_chunks: list[str] = []
         extracted_chars = 0
         for paragraph in document.paragraphs:
             value = paragraph.text
@@ -141,21 +163,32 @@ def extract_text(path: str | Path) -> str:
                         f"Extracted DOCX text exceeds the {MAX_EXTRACTED_CHARS:,}-character "
                         "processing limit."
                     )
-                chunks.append(value)
+                docx_chunks.append(value)
 
         for table in document.tables:
             for row in table.rows:
-                value = " | ".join(cell.text.strip() for cell in row.cells)
-                if value.strip():
-                    extracted_chars += len(value)
-                    if extracted_chars > MAX_EXTRACTED_CHARS:
-                        raise DocumentReadError(
-                            f"Extracted DOCX text exceeds the {MAX_EXTRACTED_CHARS:,}-character "
-                            "processing limit."
-                        )
-                    chunks.append(value)
+                seen_cells: set[int] = set()
+                cell_texts: list[str] = []
+                for cell in row.cells:
+                    cell_id = id(cell._tc)
+                    if cell_id in seen_cells:
+                        continue
+                    seen_cells.add(cell_id)
+                    stripped = cell.text.strip()
+                    if stripped:
+                        cell_texts.append(stripped)
+                if not cell_texts:
+                    continue
+                value = " | ".join(cell_texts)
+                extracted_chars += len(value)
+                if extracted_chars > MAX_EXTRACTED_CHARS:
+                    raise DocumentReadError(
+                        f"Extracted DOCX text exceeds the {MAX_EXTRACTED_CHARS:,}-character "
+                        "processing limit."
+                    )
+                docx_chunks.append(value)
 
-        return _check_extracted_size("\n".join(chunks), file_path)
+        return _check_extracted_size("\n".join(docx_chunks), file_path)
 
     except DocumentReadError:
         raise

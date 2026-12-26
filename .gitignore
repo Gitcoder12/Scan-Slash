@@ -8,6 +8,7 @@ venv/
 .env
 .env.*
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
@@ -19,4 +20,5 @@ corpus/*
 !corpus/.gitkeep
 submissions/*
 !submissions/.gitkeep
-reports/
+reports/*
+!reports/.gitkeep
