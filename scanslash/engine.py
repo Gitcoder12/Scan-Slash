@@ -5,21 +5,51 @@ files supplied by the user. It is not a Turnitin score or a plagiarism verdict.
 """
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import asdict, dataclass
 import re
 import unicodedata
+from collections import defaultdict
+from dataclasses import asdict, dataclass
 
 _WORD_RE = re.compile(r"[\w]+(?:['’][\w]+)?", re.UNICODE)
+_AUTHOR_NAME = r"[A-Z][A-Za-zÀ-ÿ'’-]+"
+_AUTHOR_YEAR_ENTRY_RE = re.compile(
+    rf"{_AUTHOR_NAME}"
+    rf"(?:\s+(?:&|and)\s+{_AUTHOR_NAME}|\s+et\s+al\.?)?"
+    r",?\s+(?:19|20)\d{2}[a-z]?"
+)
+_AUTHOR_YEAR_GROUP_RE = re.compile(
+    rf"\(\s*{_AUTHOR_YEAR_ENTRY_RE.pattern}"
+    rf"(?:\s*;\s*{_AUTHOR_YEAR_ENTRY_RE.pattern})*\s*\)"
+)
+_NUMBERED_CITATION_RE = re.compile(
+    r"\[\s*\d{1,3}(?:\s*(?:[-–]\s*\d{1,3}|,\s*\d{1,3}))*\s*\]"
+)
+_REFERENCES_HEADING_RE = re.compile(
+    r"(?im)^\s*(?:#{1,6}\s+|\d+(?:\.\d+)*\.?\s+)?"
+    r"(references|bibliography|works cited|literature cited)\s*:?\s*$"
+)
+_LATEX_REFERENCES_RE = re.compile(
+    r"(?i)\\(?:section\*?|chapter\*?)\s*\{\s*"
+    r"(?:references|bibliography|works cited|literature cited)\s*\}"
+    r"|\\begin\{thebibliography\}"
+    r"|\\bibliography\{[^}]+\}"
+    r"|\\printbibliography\b"
+)
 MAX_TOKENS_PER_DOCUMENT = 100_000
 MAX_REFERENCE_SOURCES = 500
 MAX_ALIGNMENT_PAIRS = 200_000
-
+MAX_EXCERPT_CHARS = 500
 
 
 def tokenize(text: str) -> list[str]:
     normalized = unicodedata.normalize("NFKC", text).casefold()
     return [match.group(0).replace("’", "'") for match in _WORD_RE.finditer(normalized)]
+
+
+def _truncate_excerpt(excerpt: str, limit: int = MAX_EXCERPT_CHARS) -> str:
+    if len(excerpt) <= limit:
+        return excerpt
+    return f"{excerpt[: limit - 3].rstrip()}..."
 
 
 @dataclass(frozen=True)
@@ -82,8 +112,10 @@ def _exact_matches(
     source_id: str,
     source: str,
     minimum_phrase_words: int,
+    sub_tokens: list[str] | None = None,
 ) -> tuple[list[Match], set[int]]:
-    sub_tokens = tokenize(submission)
+    if sub_tokens is None:
+        sub_tokens = tokenize(submission)
     src_tokens = tokenize(source)
     k = max(3, minimum_phrase_words)
     if len(sub_tokens) > MAX_TOKENS_PER_DOCUMENT:
@@ -100,14 +132,14 @@ def _exact_matches(
 
     source_positions: dict[tuple[str, ...], list[int]] = defaultdict(list)
     for j in range(len(src_tokens) - k + 1):
-        source_positions[tuple(src_tokens[j:j + k])].append(j)
+        source_positions[tuple(src_tokens[j : j + k])].append(j)
 
     # Repetitive text can create quadratic alignment candidates; stop before
     # building an unbounded map.
     diagonals: dict[int, set[int]] = defaultdict(set)
     alignment_pairs = 0
     for i in range(len(sub_tokens) - k + 1):
-        phrase = tuple(sub_tokens[i:i + k])
+        phrase = tuple(sub_tokens[i : i + k])
         matching_positions = source_positions.get(phrase, ())
         alignment_pairs += len(matching_positions)
         if alignment_pairs > MAX_ALIGNMENT_PAIRS:
@@ -145,7 +177,7 @@ def _exact_matches(
         if len(positions & covered) / len(positions) > 0.25:
             continue
         covered.update(positions)
-        excerpt = " ".join(sub_tokens[start:end])
+        excerpt = _truncate_excerpt(" ".join(sub_tokens[start:end]))
         matches.append(
             Match(
                 source_id=source_id,
@@ -155,7 +187,7 @@ def _exact_matches(
                 source_word_start=start + offset + 1,
                 source_word_end=end + offset,
                 matched_words=end - start,
-                excerpt=excerpt[:500],
+                excerpt=excerpt,
             )
         )
 
@@ -165,15 +197,15 @@ def _exact_matches(
 
 def citation_review(text: str) -> dict:
     """Lightweight presence checks; this does not validate citation correctness."""
-    author_year = re.findall(
-        r"\([A-Z][A-Za-zÀ-ÿ'’-]+(?:\s+et\s+al\.?)?,?\s+(?:19|20)\d{2}[a-z]?\)",
-        text,
+    author_year_count = sum(
+        len(_AUTHOR_YEAR_ENTRY_RE.findall(group.group(0)))
+        for group in _AUTHOR_YEAR_GROUP_RE.finditer(text)
     )
-    numbered = re.findall(r"\[(\d{1,3})\]", text)
+    numbered = _NUMBERED_CITATION_RE.findall(text)
     references_heading = bool(
-        re.search(r"(?im)^\s*(references|bibliography|works cited|literature cited)\s*$", text)
+        _REFERENCES_HEADING_RE.search(text) or _LATEX_REFERENCES_RE.search(text)
     )
-    marker_count = len(author_year) + len(numbered)
+    marker_count = author_year_count + len(numbered)
     notes = []
     if not marker_count:
         notes.append("No common author-year or numbered in-text citation markers were detected.")
@@ -182,7 +214,7 @@ def citation_review(text: str) -> dict:
     if marker_count and not references_heading:
         notes.append("In-text citation markers exist, but a reference-list heading was not found.")
     return {
-        "author_year_markers": len(author_year),
+        "author_year_markers": author_year_count,
         "numbered_markers": len(numbered),
         "references_heading_found": references_heading,
         "notes": notes,
@@ -236,13 +268,22 @@ def review_document(
 
     sub_tokens = tokenize(submission)
     word_count = len(sub_tokens)
+    if word_count > MAX_TOKENS_PER_DOCUMENT:
+        raise ValueError(
+            f"Submission exceeds the {MAX_TOKENS_PER_DOCUMENT:,}-word processing limit."
+        )
+
     all_matches: list[Match] = []
     all_covered: set[int] = set()
     source_reviews: list[SourceReview] = []
 
     for source_id, source_text in sources.items():
         matches, covered = _exact_matches(
-            submission, source_id, source_text, minimum_phrase_words
+            submission,
+            source_id,
+            source_text,
+            minimum_phrase_words,
+            sub_tokens=sub_tokens,
         )
         all_matches.extend(matches)
         all_covered.update(covered)
@@ -256,8 +297,7 @@ def review_document(
         )
 
     source_reviews.sort(
-        key=lambda item: (item.exact_matched_words, item.source_id.casefold()),
-        reverse=True,
+        key=lambda item: (-item.exact_matched_words, item.source_id.casefold())
     )
     all_matches.sort(
         key=lambda item: (item.submission_word_start, item.source_id.casefold())
