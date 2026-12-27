@@ -143,3 +143,17 @@ Run ScanSlash only on documents you are permitted to process. Keep source papers
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Magazines, publishing guidance & research journals
+
+**Scholarly-publishing and technology coverage**
+- [Nature — News & Features](https://www.nature.com/news) — research publishing, integrity and scientific practice.
+- [Retraction Watch](https://retractionwatch.com/) — reporting on retractions and research-integrity cases.
+- [ACM Queue](https://queue.acm.org/) — practical computing and information-retrieval engineering.
+
+**Peer-reviewed research**
+- [Journal of Academic Ethics](https://link.springer.com/journal/10805) — academic integrity and research ethics.
+- [Learned Publishing](https://onlinelibrary.wiley.com/journal/17414857) — scholarly communication and publishing practice.
+- [Information Processing & Management](https://www.sciencedirect.com/journal/information-processing-and-management) — information retrieval, text processing and evaluation.
+
+**Evidence rule:** similarity is not a plagiarism verdict, and AI-authorship detection is not established by this tool. Use transparent corpus coverage, source traceability, human review and published evaluation methods.
